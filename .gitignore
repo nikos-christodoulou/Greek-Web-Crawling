@@ -1,0 +1,25 @@
+# Virtual environment (recreate with: pip install -r requirements.txt)
+.venv/
+venv/
+
+# Python / Jupyter / OS clutter
+__pycache__/
+*.pyc
+.ipynb_checkpoints/
+.DS_Store
+
+# Crawler databases (too big; the results are exported to domains.txt and sample/)
+*.db
+*.db-wal
+*.db-shm
+*.db-journal
+
+# Large or regenerable crawl outputs
+visited_sites.csv
+all.csv
+seeds_cc.txt
+seeds_wiki.txt
+seeds_wikt.txt
+*.gz
+
+# Kept on purpose (do NOT ignore): domains.txt, sample/, figures/, seeds.txt

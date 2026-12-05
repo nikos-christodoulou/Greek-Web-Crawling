@@ -1,0 +1,7 @@
+requests
+urllib3
+lxml
+tldextract
+pandas
+matplotlib
+jupyter
