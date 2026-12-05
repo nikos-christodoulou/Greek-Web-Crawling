@@ -943,7 +943,7 @@ def main(argv=None) -> None:
     c.add_argument("--timeout", type=float, default=15.0)
     c.add_argument("--no-tdmrep", action="store_true", help="skip the tdmrep.json check (one request less per site)")
     c.add_argument("--no-verify-ssl", action="store_true", help="accept invalid TLS certificates")
-    c.add_argument("--user-agent", default="GreekSiteFinder/1.0 (university assignment crawler)",
+    c.add_argument("--user-agent", default="GreekSiteFinder/1.0 (+https://github.com/nikos-christodoulou/Greek-Web-Crawling)",
                    help="put a contact URL/email here")
     c.add_argument("--exclude", help="file with extra domains to skip")
     c.add_argument("--csv", default="visited_sites.csv", help="live CSV of every site checked ('' = off)")
@@ -990,7 +990,7 @@ def main(argv=None) -> None:
         cfg.exclude |= set(read_domains(a.exclude))
     if not re.search(r"@|https?://|\+", a.user_agent):
         log.warning("user agent has no contact address. Use e.g. "
-                    "--user-agent 'GreekSiteFinder/1.0 (+mailto:you@uni.gr)'")
+                    "--user-agent 'GreekSiteFinder/1.0 (+https://github.com/nikos-christodoulou/Greek-Web-Crawling)'")
     for path in a.seeds:
         doms = [x for x in read_domains(path) if x not in cfg.exclude]
         label = "seed:" + os.path.splitext(os.path.basename(path))[0]

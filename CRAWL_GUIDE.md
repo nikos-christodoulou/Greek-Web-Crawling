@@ -61,10 +61,10 @@ I've already built all the seed lists and put them in the shared folder. Create 
 **Terminal 1, the crawler.** Use one long line, or the line breaks for your system: `\` on macOS/Linux, `^` in Windows cmd.
 
 ```bash
-python crawler.py --db greek_sites_B.db crawl --shard 1/2 --exchange-dir "EXCHANGE" --seeds seeds.txt --seeds src/seeds_cc.txt --seeds src/seeds_fineweb2.txt --seeds src/seeds_wiki.txt --seeds src/seeds_wikt.txt --seeds src/seeds_wikidata.txt --workers 150 --print greek --user-agent "GreekSiteFinder/1.0 (+mailto:YOUR_EMAIL)"
+python crawler.py --db greek_sites_B.db crawl --shard 1/2 --exchange-dir "EXCHANGE" --seeds seeds.txt --seeds src/seeds_cc.txt --seeds src/seeds_fineweb2.txt --seeds src/seeds_wiki.txt --seeds src/seeds_wikt.txt --seeds src/seeds_wikidata.txt --workers 150 --print greek --user-agent "GreekSiteFinder/1.0 (+https://github.com/nikos-christodoulou/Greek-Web-Crawling)"
 ```
 
-- Put your university e-mail in `--user-agent`. Sites see it, which is good practice for a crawler.
+- `--user-agent` is sent with every request. It points to our GitHub repo, so a site owner who sees the crawler in their logs can find out what it is instead of blocking it. Use it exactly as written, so both laptops identify the same way.
 - Leave out any `--seeds` file you don't have yet. When it arrives: **Ctrl-C, then run the same command again with the extra `--seeds`**. Nothing is lost, and domains already checked aren't checked again.
 - On macOS, put `caffeinate -i ` in front of the command so the Mac doesn't sleep.
 

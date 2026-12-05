@@ -55,7 +55,7 @@ from crawler import registered_domain
 CC_BASE = "https://data.commoncrawl.org/projects/hyperlinkgraph/{r}/domain/{r}-domain-vertices.txt.gz"
 DEFAULT_RELEASE = "cc-main-2026-aug-sep-oct"
 WIKI_URL = "https://dumps.wikimedia.org/{w}/latest/{w}-latest-externallinks.sql.gz"
-UA = {"User-Agent": "GreekSiteFinder-seeds/1.0 (university assignment)"}
+UA = {"User-Agent": "GreekSiteFinder-seeds/1.0 (+https://github.com/nikos-christodoulou/Greek-Web-Crawling)"}
 
 
 def stream_gzip_lines(url_or_path: str):

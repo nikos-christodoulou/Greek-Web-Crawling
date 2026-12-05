@@ -114,7 +114,7 @@ Person A:
 python crawler.py --db greek_sites_A.db crawl --shard 0/2 --exchange-dir "PATH/TO/PDS-GreekWebCrawling" \
   --seeds seeds.txt --seeds src/seeds_cc.txt --seeds src/seeds_fineweb2.txt --seeds src/seeds_wiki.txt \
   --seeds src/seeds_wikt.txt --seeds src/seeds_wikidata.txt \
-  --workers 150 --print greek --user-agent "GreekSiteFinder/1.0 (+mailto:YOUR_EMAIL)"
+  --workers 150 --print greek --user-agent "GreekSiteFinder/1.0 (+https://github.com/nikos-christodoulou/Greek-Web-Crawling)"
 ```
 Person B: the same, but with `--db greek_sites_B.db` and `--shard 1/2`.
 
@@ -140,7 +140,7 @@ Then run the crawl command again for a few hours.
 
 **Monday night: finish**
 1. Stop both crawlers. Copy `greek_sites_B.db` to Person A's laptop, next to `greek_sites_A.db`.
-2. Open `notebook.ipynb` and set the e-mail, then **Run All**:
+2. Open `notebook.ipynb` and **Run All**:
    - It merges both databases into `domains.txt` (**N**).
    - It draws the sample with the seed (`SEED`, n = 500).
    - It saves the texts the crawler saw (`sample/texts/`), re-checks every sampled homepage live (~10–20 min) and prints **N, n, k, P, Score**.
