@@ -8,24 +8,25 @@ __pycache__/
 .ipynb_checkpoints/
 .DS_Store
 
-# Crawler databases (too big; the results are exported to domains.txt and sample/)
+# Crawler databases and their backups (too big; the results are exported
+# to domains.txt and sample/)
 *.db
 *.db-wal
 *.db-shm
 *.db-journal
+backups/
 
-# Large or regenerable crawl outputs
+# Seed lists: large, rebuilt with seed_sources.py, shared through Google Drive.
+# They live in src/; seeds_*.txt also catches any built in the main folder.
+# (seeds.txt, the small hand-made list, has no underscore and is kept.)
+src/
+seeds_*.txt
+
+# Other large or regenerable crawl outputs
 visited_sites.csv
 all.csv
-seeds_cc.txt
-seeds_wiki.txt
-seeds_wikt.txt
-seeds_fineweb2.txt
-seeds_hplt.txt
-seeds_wikidata.txt
-seeds_corpus.txt
-seeds_list.txt
 *.gz
 *.xz
 
-# Kept on purpose (do NOT ignore): domains.txt, sample/, figures/, seeds.txt
+# Kept on purpose (do NOT ignore): domains.txt, sample/, figures/, seeds.txt,
+# greek_website_finder_experiment.ipynb

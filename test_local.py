@@ -163,6 +163,7 @@ def main():
         assert all(C.shard_of(d, 2) == idx for d in mine)
     srv.shutdown()
     print("\nALL CHECKS PASSED")
+    sys.stdout.flush()  # os._exit skips the flush; without it, piped output is lost
     os._exit(0)  # shard threads are still waiting on the exchange folder
 
 

@@ -88,6 +88,12 @@ def shard_of(domain: str, nshards: int) -> int:
 
 GREEK_TLDS = (".gr", ".cy", ".xn--qxam", ".ελ")
 
+# Best-first: each extra Greek homepage linking to a waiting domain lowers its
+# priority number by 1 (lower = checked sooner), down to this floor: the
+# priority of .gr/.cy seeds, so a domain many Greek sites link to can catch up
+# with them but never jump ahead.
+BOOST_FLOOR = 0
+
 SKIP_EXT = re.compile(
     r"\.(?:jpe?g|png|gif|webp|svg|ico|bmp|pdf|docx?|xlsx?|pptx?|zip|rar|7z|gz|tar|"
     r"mp[34]|m4a|avi|mov|wmv|webm|ogg|wav|exe|dmg|apk|css|js|json|xml|rss|woff2?|ttf)$", re.I)
@@ -153,27 +159,51 @@ class Store:
         self.db.executescript(SCHEMA)
         self.shard, self.nshards = shard, nshards
 
-    def enqueue(self, rows: list[tuple[str, int, int, str]], already_shared: bool = False) -> int:
+    def enqueue(self, rows: list[tuple[str, int, int, str]], already_shared: bool = False,
+                from_greek: bool = False) -> int:
         """rows: (domain, depth, priority, source). New domains are queued if
         they belong to this shard, 'foreign' otherwise. Known ones keep their
         status; queued/foreign ones get the better priority. already_shared:
-        the other machine has these too (seed files), so don't send them."""
+        the other machine has these too (seed files), so don't send them.
+        from_greek: the links come from a Greek homepage; a domain that is
+        already waiting moves up one step (best-first: the more Greek sites
+        link to a domain, the sooner it is checked)."""
         now = time.time()
         data = []
         for d, depth, prio, src in rows:
             sh = shard_of(d, self.nshards)
             data.append((d, "queued" if sh == self.shard else "foreign", sh, depth, prio, src, now,
                          int(already_shared)))
+        waiting = self.waiting([r[0] for r in rows]) if from_greek else []
         with self.db:
             before = self.db.total_changes
+            # A foreign domain whose priority improves is sent to its shard
+            # again (exported=0), so the other machine learns the new priority.
             self.db.executemany(
                 """INSERT INTO domains(domain, status, shard, depth, priority, source, discovered_at, exported)
                    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
                    ON CONFLICT(domain) DO UPDATE SET
-                       depth=excluded.depth, priority=excluded.priority, source=excluded.source
+                       depth=excluded.depth, priority=excluded.priority, source=excluded.source,
+                       exported=MIN(domains.exported, excluded.exported)
                    WHERE domains.status IN ('queued', 'foreign') AND excluded.priority < domains.priority""",
                 data)
-            return self.db.total_changes - before
+            added = self.db.total_changes - before
+            if waiting:
+                self.db.executemany(
+                    """UPDATE domains SET priority = priority - 1, exported = 0
+                       WHERE domain = ? AND status IN ('queued', 'foreign') AND priority > ?""",
+                    [(d, BOOST_FLOOR) for d in waiting])
+        return added
+
+    def waiting(self, domains: list[str]) -> list[str]:
+        """The domains among these that are already queued or foreign."""
+        out = []
+        for i in range(0, len(domains), 500):
+            chunk = domains[i:i + 500]
+            out += [r[0] for r in self.db.execute(
+                f"SELECT domain FROM domains WHERE status IN ('queued', 'foreign') "
+                f"AND domain IN ({','.join('?' * len(chunk))})", chunk)]
+        return out
 
     def reset_working(self) -> int:
         with self.db:
@@ -393,6 +423,13 @@ class DomainLimiter:
     """At most one request per `interval` seconds per registered domain,
     across all threads."""
 
+    # Spacing requests by when they are *sent* is not enough: the site sees
+    # them when they *arrive*, and a slow first request (connection setup,
+    # busy threads) followed by a fast one (reused connection) can arrive less
+    # than `interval` apart. So the clock is also restarted when a response
+    # comes back (`done`): the response proves the request had arrived, so the
+    # next request is at least `interval` after it on the site's side too.
+
     def __init__(self):
         self._last: dict[str, float] = {}  # domain -> time of its latest (reserved) request
         self._lock = threading.Lock()
@@ -401,14 +438,21 @@ class DomainLimiter:
         """Block until a request to `domain` is allowed: `interval` seconds
         after the previous one (the interval of the request being made, so a
         robots.txt Crawl-delay applies from the very next request)."""
+        while True:
+            with self._lock:
+                now = time.monotonic()
+                t = self._last.get(domain, -1e9) + interval
+                if t <= now:
+                    self._last[domain] = now
+                    if len(self._last) > 200_000:  # forget domains not touched for a minute
+                        self._last = {d: v for d, v in self._last.items() if v > now - 60}
+                    return
+            time.sleep(t - now)  # then re-check: `done` may have moved the clock
+
+    def done(self, domain: str) -> None:
+        """A response (or error) came back: restart the domain's clock now."""
         with self._lock:
-            now = time.monotonic()
-            t = max(now, self._last.get(domain, -1e9) + interval)
-            self._last[domain] = t
-            if len(self._last) > 200_000:  # forget domains not touched for a minute
-                self._last = {d: v for d, v in self._last.items() if v > now - 60}
-        if t > now:
-            time.sleep(t - now)
+            self._last[domain] = max(self._last.get(domain, -1e9), time.monotonic())
 
 
 @dataclass
@@ -483,8 +527,11 @@ class Fetcher:
             left = deadline - time.monotonic()
             if left <= 0:
                 raise FetchError("timeout")
-            r = self.session.get(url, timeout=(min(6.0, left), left), stream=True,
-                                 allow_redirects=False, proxies=self.proxies)
+            try:
+                r = self.session.get(url, timeout=(min(6.0, left), left), stream=True,
+                                     allow_redirects=False, proxies=self.proxies)
+            finally:
+                self.limiter.done(dom)
             try:
                 if r.status_code in (301, 302, 303, 307, 308) and r.headers.get("Location"):
                     url = urljoin(url, r.headers["Location"])
@@ -729,7 +776,8 @@ class Crawler:
         self.down += res.status == "down"
         if res.new_domains:
             self.store.enqueue([(d, depth + 1, p, domain) for d, p in res.new_domains.items()
-                                if d not in self.cfg.exclude])
+                                if d not in self.cfg.exclude],
+                               from_greek=res.status == "greek")
         self.report(domain, depth, res)
 
     def report(self, domain: str, depth: int, res: Result) -> None:

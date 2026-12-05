@@ -3,13 +3,13 @@
 Build big seed lists of candidate domains, so the crawler starts from
 hundreds of thousands of likely-Greek domains instead of a handful.
 
-  python seed_sources.py corpus fineweb2 -o seeds_fineweb2.txt   # domains of Greek pages (FineWeb-2)
-  python seed_sources.py corpus hplt -o seeds_hplt.txt           # domains of Greek pages (HPLT 2.0)
-  python seed_sources.py wikidata -o seeds_wikidata.txt          # official websites tied to Greece/Cyprus
-  python seed_sources.py cc-graph -o seeds_cc.txt                # every .gr / .cy domain Common Crawl knows
-  python seed_sources.py wiki -o seeds_wiki.txt                  # domains linked from Greek Wikipedia
-  python seed_sources.py wiki --wiki elwiktionary -o seeds_wikt.txt
-  python seed_sources.py list SOMEFILE.txt.xz --tld gr cy -o seeds_x.txt   # any domain/URL list
+  python seed_sources.py corpus fineweb2 -o src/seeds_fineweb2.txt   # domains of Greek pages (FineWeb-2)
+  python seed_sources.py corpus hplt -o src/seeds_hplt.txt           # domains of Greek pages (HPLT 2.0)
+  python seed_sources.py wikidata -o src/seeds_wikidata.txt          # official websites tied to Greece/Cyprus
+  python seed_sources.py cc-graph -o src/seeds_cc.txt                # every .gr / .cy domain Common Crawl knows
+  python seed_sources.py wiki -o src/seeds_wiki.txt                  # domains linked from Greek Wikipedia
+  python seed_sources.py wiki --wiki elwiktionary -o src/seeds_wikt.txt
+  python seed_sources.py list SOMEFILE.txt.xz --tld gr cy -o src/seeds_x.txt   # any domain/URL list
 
 The files are plain text, one domain per line (corpus and wikidata add a
 tab and a count, which the crawler ignores); give them to the crawler with
@@ -43,6 +43,7 @@ from __future__ import annotations
 import argparse
 import collections
 import gzip
+import os
 import re
 import sys
 import time
@@ -100,33 +101,69 @@ def cc_graph(source: str, tlds: list[str], out: str) -> None:
 
 
 # ---------------------------------------------------------------------------
-# 'https://gr.kathimerini.www.' (domain index) or 'http://www.example.com/path' (old)
+# Old dumps: 'http://www.example.com/path' anywhere in a row.
 QUOTED_URL = re.compile(rb"'((?:https?:)?//[^'\s]{1,300})'")
+# Current dumps: (el_id, el_from, 'https://gr.kathimerini.www.', '/path'): the
+# domain is stored reversed, and the rest of the URL in a separate column.
+SQL_STR = rb"'((?:[^'\\]|\\.)*)'"
+ROW = re.compile(rb"\(\d+,\d+," + SQL_STR + rb"," + SQL_STR + rb"\)")
+# Citations often point to an archived copy; the site we want is inside it:
+# web.archive.org/web/2015/http://www.example.gr/page -> example.gr
+ARCHIVED = re.compile(r"^(?:[\w-]+\.)*(?:archive\.org/web|archive\.(?:ph|is|today|li|vn|fo|md))"
+                      r"/[^/]+/(.+)$", re.IGNORECASE)
+
+
+def host_of(url: str) -> str:
+    """'http://www.x.gr/a?b' or 'www.x.gr/a' -> 'www.x.gr'."""
+    return re.split(r"[/:?#]", url.split("//", 1)[-1], maxsplit=1)[0]
+
+
+def domain_of_link(host_and_path: str) -> str | None:
+    """The domain a link points to, looking inside web-archive links."""
+    m = ARCHIVED.match(host_and_path)
+    if m:
+        host_and_path = m.group(1)
+    host = host_of(host_and_path)
+    return registered_domain(host) if host else None
 
 
 def domains_from_sql_line(line: bytes):
-    for m in QUOTED_URL.finditer(line):
-        s = m.group(1).decode("utf-8", "ignore")
-        rest = s.split("//", 1)[1]
-        host = re.split(r"[/:?#]", rest, maxsplit=1)[0]
-        if not host:
-            continue
-        if host.endswith("."):          # reversed domain index: gr.kathimerini.www.
-            host = reverse_host(host)
-        d = registered_domain(host)
+    rows = ROW.findall(line)
+    if rows:  # current layout
+        for dom_index, path in rows:
+            s = dom_index.decode("utf-8", "ignore")
+            if "//" not in s:
+                continue
+            host = s.split("//", 1)[1].split(":")[0]
+            if host.endswith("."):  # reversed domain index: gr.kathimerini.www.
+                host = reverse_host(host)
+            d = domain_of_link(host + path.decode("utf-8", "ignore"))
+            if d:
+                yield d
+        return
+    for m in QUOTED_URL.finditer(line):  # old layout: full URLs
+        rest = m.group(1).decode("utf-8", "ignore").split("//", 1)[1]
+        host = host_of(rest)
+        if host.endswith("."):  # a reversed domain in a row the pattern missed
+            rest = reverse_host(host)
+        d = domain_of_link(rest)
         if d:
             yield d
 
 
 def wiki(wikiname: str, out: str, min_count: int, source: str | None) -> None:
+    # Two dump layouts: older dumps put thousands of rows on one long
+    # "INSERT ... VALUES (...),(...);" line; current dumps put "INSERT ... VALUES"
+    # on its own line and then one "(id,from,'url','path')," row per line. So
+    # every line is scanned. A domain counts once per line: once per link in
+    # the new layout, once per batch in the old one.
     counts = collections.Counter()
     t0 = time.time()
     for i, line in enumerate(stream_gzip_lines(source or WIKI_URL.format(w=wikiname))):
-        if not line.startswith(b"INSERT"):
-            continue
-        counts.update(set(domains_from_sql_line(line)))  # once per INSERT batch: limits bulk link farms
-        if i % 50 == 0:
-            print(f"  {len(counts)} domains so far, {time.time()-t0:.0f}s", file=sys.stderr)
+        if line.startswith((b"(", b"INSERT")):
+            counts.update(set(domains_from_sql_line(line)))
+        if i % 1_000_000 == 0:
+            print(f"  {i/1e6:.0f}M lines, {len(counts)} domains so far, {time.time()-t0:.0f}s", file=sys.stderr)
     keep = [d for d, c in counts.most_common() if c >= min_count]
     with open(out, "w", encoding="utf-8") as f:
         f.writelines(d + "\n" for d in keep)
@@ -287,6 +324,7 @@ def main(argv=None):
     l.add_argument("--tld", nargs="*", help="keep only these endings, e.g. gr cy")
     l.add_argument("-o", "--out", default="seeds_list.txt")
     a = ap.parse_args(argv)
+    os.makedirs(os.path.dirname(a.out) or ".", exist_ok=True)  # e.g. -o src/seeds_cc.txt
     if a.cmd == "corpus":
         corpus(CORPORA.get(a.name, a.name), a.out, a.workers, a.min_count, a.limit)
     elif a.cmd == "wikidata":

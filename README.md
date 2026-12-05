@@ -10,6 +10,8 @@ Finds as many Greek websites as possible. A website is a domain (`news.gr` for `
 | `seeds.txt` | a small hand-made seed list (news, universities, directories) |
 | `notebook.ipynb` | final list → `domains.txt`, sample with seed, re-check, N/n/k/P/Score, report figures |
 | `test_local.py` | offline end-to-end test with fake sites (`python test_local.py`) |
+| `backup.py` | hourly safe copy of a crawler database while it runs |
+| `CRAWL_GUIDE.md` | step-by-step instructions for the second laptop |
 
 ## How the crawler works
 
@@ -27,7 +29,7 @@ For each domain:
    - from the homepage of every Greek site, plus up to 3 inner pages fetched only to find links;
    - from non-Greek pages only if they are at least 20% Greek or are `.gr`/`.cy`.
 
-   Queue order: `.gr`/`.cy` first, then links found on Greek sites, then the rest.
+   Queue order: `.gr`/`.cy` first, then links found on Greek sites, then the rest. It is also **best-first**: every further Greek homepage that links to a domain still waiting moves it one step up the queue, so a site many Greek sites point to is checked early (never ahead of the `.gr`/`.cy` seeds). This is shared between the two laptops: a foreign domain that moves up is sent to its laptop again with the new priority.
 
 How it protects accuracy (k/n multiplies the whole score):
 - **Same rule as the organizer.** Acceptance uses exactly the Section 1 rule, applied to the homepage only.
@@ -39,6 +41,44 @@ How it follows the rules:
 - **At most 1 request per second per domain.** This covers every request: robots.txt, tdmrep.json, each redirect hop and every page. It's slower if robots.txt sets a `Crawl-delay`. The offline test measures this.
 - **robots.txt is respected** (RFC 9309), as are TDM-reservation and `noindex`/`noai` opt-outs.
 - **Domains as the assignment defines them:** tldextract's default, without private suffixes, so `x.blogspot.com` → `blogspot.com`.
+
+## How the seed lists are built
+
+The crawler can only check domains it knows about, so the number of Greek sites found depends mostly on where the candidate domains come from. `seed_sources.py` builds big candidate lists from public datasets. Each command writes a text file with one domain per line, which is given to the crawler with `--seeds`. The lists are kept in `src/`, which is in `.gitignore`: they are large and anyone can rebuild them with these commands.
+
+| command | output | source | what it adds |
+|---|---|---|---|
+| `cc-graph` | `seeds_cc.txt` | Common Crawl web graph | almost every `.gr` / `.cy` domain |
+| `corpus fineweb2` | `seeds_fineweb2.txt` | FineWeb-2, Greek part | Greek sites on **any** ending (`.com`, `.eu`, `.net`…) |
+| `wiki` | `seeds_wiki.txt` | Greek Wikipedia | sites cited by Greek articles, any ending |
+| `wiki --wiki elwiktionary` | `seeds_wikt.txt` | Greek Wiktionary | the same, smaller |
+| `wikidata` | `seeds_wikidata.txt` | Wikidata | official websites of Greek/Cypriot organisations |
+
+**`cc-graph`: every `.gr` and `.cy` domain.** Common Crawl publishes, with each web-graph release, a list of every domain it crawled or saw a link to: about 135 million lines, one per domain, written reversed (`gr.kathimerini` for `kathimerini.gr`). The script streams the ~1 GB gzip file without saving it, keeps the lines that start with `gr.` or `cy.`, and turns them back into normal domains. A quick byte search skips the other 99.8% of lines before any parsing, so the whole file takes about a minute and a half on a fast connection. Release: `cc-main-2026-aug-sep-oct` (`--release` picks another).
+
+**`corpus fineweb2`: domains of Greek-language pages.** A TLD filter can't find Greek sites on `.com` or `.eu`. Web corpora built for training language models can: [FineWeb-2](https://huggingface.co/datasets/HuggingFaceFW/fineweb-2) runs language identification on Common Crawl pages (2013–2024) and publishes the Greek ones (`ell_Grek`, about 44 million pages) with their URL. The script reads **only the URL column** of its 21 Parquet files on Hugging Face, 8 files at a time, so it downloads a few GB instead of 78 GB. It reduces each URL to its domain and counts the Greek pages per domain; the file is sorted by that count, most first (`domain<TAB>count`). In a test, a single file gave 136,000 domains, a third of them not `.gr`/`.cy`. `corpus hplt` does the same with the HPLT 2.0 corpus.
+
+**`wiki`: domains linked from Greek Wikipedia.** Wikimedia publishes the `externallinks` table of every wiki: one row per external link in any article. The script streams the dump of Greek Wikipedia (`elwiki`), or of another wiki with `--wiki` (`elwiktionary`, `elwikinews`…), pulls the URLs out of the SQL rows, and keeps their domains. Both dump layouts are handled: older dumps put thousands of rows on one long `INSERT` line and store plain URLs, while current dumps put one row per line and store the domain reversed (`https://gr.kathimerini.www.`). The script first read only lines starting with `INSERT` and found nothing in the current layout. Citations often point to an archived copy (`web.archive.org/web/2015/http://www.example.gr/...`, or `archive.ph/...`); the script takes the original site from inside such links, so `example.gr` is kept instead of `archive.org`. This added 302 domains (13%) to the Wiktionary list. Sorted by the number of links, most linked first.
+
+**`wikidata`: official websites.** One SPARQL query to Wikidata asks for the official website (`P856`) of every item whose country (`P17`) or country of origin (`P495`) is Greece or Cyprus, whose citizenship (`P27`) is Greek or Cypriot, or whose language (`P407`) is Greek. About 88,700 items have country Greece or Cyprus, but only about 8% of them (mostly organisations, not villages or monuments) list a website, so this list is small. The file is sorted by the number of URLs per domain (`domain<TAB>count`).
+
+**`list`: any other list.** Normalises any file of domains or URLs (plain, `.gz` or `.xz`, local or a URL), optionally keeping only some endings (`--tld gr cy`).
+
+What all of them share:
+- **Same domain rule as the crawler.** Every URL is reduced with the crawler's own `registered_domain()` (tldextract, without private suffixes), so `www.news.gr`, `blog.news.gr` and `https://news.gr/path` all become `news.gr`.
+- **Seeds are only candidates.** Nothing in a seed list goes into the final list by itself. Each domain must pass the homepage check like any other.
+- **Both laptops load all the seed files.** `--shard` decides which half of the domains each laptop checks.
+- **`.gr` / `.cy` first.** The crawler checks seeds ending in `.gr` or `.cy` before the others, because they are much more likely to pass.
+
+Measured on 05/12/2026:
+
+| file | domains | time |
+|---|---|---|
+| `seeds_cc.txt` | 285,850 (275,295 `.gr`, 10,555 `.cy`) | 81 s |
+| `seeds_fineweb2.txt` | 312,315 (132,557 not `.gr`/`.cy`; 173,902 not in `seeds_cc.txt`) | 25 min |
+| `seeds_wiki.txt` | 206,368 (19,682 `.gr`/`.cy`; most are foreign sites cited as sources) | ~12 min |
+| `seeds_wikt.txt` | 2,647 | ~2 min |
+| `seeds_wikidata.txt` | 7,525 (3,997 also in `seeds_cc.txt`) | ~30 s |
 
 ## Install
 
@@ -53,14 +93,15 @@ The bottleneck is **finding candidate domains**, not checking them. One laptop c
 
 **Setup (Saturday, ~1 hour, both)**
 1. Create the GitHub repo and push this code. Both clone it.
-2. Make a **shared folder** that syncs on both laptops, e.g. a Google Drive, Dropbox or OneDrive folder called `greek-exchange`. The crawlers use it to hand each other domains.
-3. Build the seed lists (they stream, ~10–40 min each). Split the work:
-   - Person A: `python seed_sources.py cc-graph -o seeds_cc.txt` (~940 MB download, all `.gr` and `.cy` domains Common Crawl knows)
-   - Person A, then: `python seed_sources.py wikidata -o seeds_wikidata.txt` (~30 s, official websites of Greek/Cypriot things)
-   - Person B: `python seed_sources.py corpus fineweb2 -o seeds_fineweb2.txt` (reads only the URL column of FineWeb-2's Greek pages; ~6 min per file, 20 files, 8 in parallel). This is the main source of Greek sites on `.com`, `.eu`, `.net`…: one file alone gave 136k domains, a third of them not `.gr`/`.cy`.
-   - Person B, then: `python seed_sources.py wiki -o seeds_wiki.txt` and `python seed_sources.py wiki --wiki elwiktionary -o seeds_wikt.txt`
-
-   Then put all seed files into the shared folder, so both have them.
+2. Make a **shared folder** that syncs on both laptops. We use a Google Drive folder, `PDS-GreekWebCrawling`, kept "Available offline" with Drive in Stream mode, so only that folder is stored on disk. The crawlers use it to hand each other domains.
+3. Build the seed lists on one laptop (see [How the seed lists are built](#how-the-seed-lists-are-built)), then put them in the shared folder so both have them:
+   ```bash
+   python seed_sources.py cc-graph -o src/seeds_cc.txt
+   python seed_sources.py corpus fineweb2 -o src/seeds_fineweb2.txt
+   python seed_sources.py wiki -o src/seeds_wiki.txt
+   python seed_sources.py wiki --wiki elwiktionary -o src/seeds_wikt.txt
+   python seed_sources.py wikidata -o src/seeds_wikidata.txt
+   ```
 4. Test run on each laptop (5 minutes). Check the output looks sensible and note the rate printed in the "progress" lines:
    ```bash
    python crawler.py --db test.db crawl --seeds seeds.txt --max-domains 300 --print all
@@ -70,9 +111,9 @@ The bottleneck is **finding candidate domains**, not checking them. One laptop c
 
 Person A:
 ```bash
-python crawler.py --db greek_sites_A.db crawl --shard 0/2 --exchange-dir "PATH/TO/greek-exchange" \
-  --seeds seeds.txt --seeds seeds_cc.txt --seeds seeds_fineweb2.txt --seeds seeds_wiki.txt \
-  --seeds seeds_wikt.txt --seeds seeds_wikidata.txt \
+python crawler.py --db greek_sites_A.db crawl --shard 0/2 --exchange-dir "PATH/TO/PDS-GreekWebCrawling" \
+  --seeds seeds.txt --seeds src/seeds_cc.txt --seeds src/seeds_fineweb2.txt --seeds src/seeds_wiki.txt \
+  --seeds src/seeds_wikt.txt --seeds src/seeds_wikidata.txt \
   --workers 150 --print greek --user-agent "GreekSiteFinder/1.0 (+mailto:YOUR_EMAIL)"
 ```
 Person B: the same, but with `--db greek_sites_B.db` and `--shard 1/2`.
@@ -81,7 +122,8 @@ Person B: the same, but with `--db greek_sites_B.db` and `--shard 1/2`.
 - **Stopping and restarting is safe.** Ctrl-C finishes the sites in progress. Run the same command again to continue; the seed files can stay in the command.
 - **Keep the laptops awake and plugged in**, and use a wired connection if you can.
   - Windows: Settings → Power → Sleep: Never.
-  - macOS: run `caffeinate -i` in a second terminal.
+  - macOS: put `caffeinate -i ` in front of the crawl command.
+- **Hourly backup** of the database, in a second terminal: `python backup.py greek_sites_A.db` (safe while the crawler writes; keeps the last 6 copies in `backups/`).
   - Linux: `systemd-inhibit python crawler.py ...`
 - **DNS:** at 30+ sites per second, a home router's DNS can struggle. If you see many `down` results with "NameResolutionError", set the laptop's DNS to 1.1.1.1 or 8.8.8.8.
 - **Check progress** any time: `python crawler.py --db greek_sites_A.db stats`. You can also open `visited_sites.csv`.
