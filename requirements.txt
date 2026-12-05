@@ -5,3 +5,6 @@ tldextract
 pandas
 matplotlib
 jupyter
+pyarrow
+fsspec
+huggingface_hub

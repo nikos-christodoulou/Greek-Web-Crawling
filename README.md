@@ -6,7 +6,7 @@ Finds as many Greek websites as possible. A website is a domain (`news.gr` for `
 |---|---|
 | `greek_check.py` | the Section 1 rule. Both the crawler and the notebook use it |
 | `crawler.py` | the crawler (threads, SQLite queue, resumable, two-machine split) |
-| `seed_sources.py` | builds big seed lists: every `.gr`/`.cy` domain in Common Crawl, plus domains linked from Greek Wikipedia |
+| `seed_sources.py` | builds big seed lists: domains of Greek-language pages in FineWeb-2/HPLT (finds Greek sites on `.com`, `.eu`…), every `.gr`/`.cy` domain in Common Crawl, domains linked from Greek Wikipedia, and official websites on Wikidata |
 | `seeds.txt` | a small hand-made seed list (news, universities, directories) |
 | `notebook.ipynb` | final list → `domains.txt`, sample with seed, re-check, N/n/k/P/Score, report figures |
 | `test_local.py` | offline end-to-end test with fake sites (`python test_local.py`) |
@@ -56,7 +56,9 @@ The bottleneck is **finding candidate domains**, not checking them. One laptop c
 2. Make a **shared folder** that syncs on both laptops, e.g. a Google Drive, Dropbox or OneDrive folder called `greek-exchange`. The crawlers use it to hand each other domains.
 3. Build the seed lists (they stream, ~10–40 min each). Split the work:
    - Person A: `python seed_sources.py cc-graph -o seeds_cc.txt` (~940 MB download, all `.gr` and `.cy` domains Common Crawl knows)
-   - Person B: `python seed_sources.py wiki -o seeds_wiki.txt`, then `python seed_sources.py wiki --wiki elwiktionary -o seeds_wikt.txt`
+   - Person A, then: `python seed_sources.py wikidata -o seeds_wikidata.txt` (~30 s, official websites of Greek/Cypriot things)
+   - Person B: `python seed_sources.py corpus fineweb2 -o seeds_fineweb2.txt` (reads only the URL column of FineWeb-2's Greek pages; ~6 min per file, 20 files, 8 in parallel). This is the main source of Greek sites on `.com`, `.eu`, `.net`…: one file alone gave 136k domains, a third of them not `.gr`/`.cy`.
+   - Person B, then: `python seed_sources.py wiki -o seeds_wiki.txt` and `python seed_sources.py wiki --wiki elwiktionary -o seeds_wikt.txt`
 
    Then put all seed files into the shared folder, so both have them.
 4. Test run on each laptop (5 minutes). Check the output looks sensible and note the rate printed in the "progress" lines:
@@ -69,7 +71,8 @@ The bottleneck is **finding candidate domains**, not checking them. One laptop c
 Person A:
 ```bash
 python crawler.py --db greek_sites_A.db crawl --shard 0/2 --exchange-dir "PATH/TO/greek-exchange" \
-  --seeds seeds.txt --seeds seeds_cc.txt --seeds seeds_wiki.txt --seeds seeds_wikt.txt \
+  --seeds seeds.txt --seeds seeds_cc.txt --seeds seeds_fineweb2.txt --seeds seeds_wiki.txt \
+  --seeds seeds_wikt.txt --seeds seeds_wikidata.txt \
   --workers 150 --print greek --user-agent "GreekSiteFinder/1.0 (+mailto:YOUR_EMAIL)"
 ```
 Person B: the same, but with `--db greek_sites_B.db` and `--shard 1/2`.
@@ -106,6 +109,8 @@ Then run the crawl command again for a few hours.
 
 ## Notes for the report
 - **Where you searched:**
+  - domains of the Greek-language pages in FineWeb-2 (a Common Crawl corpus, 2013–2024), which brought Greek sites on any ending;
+  - official websites of Greek/Cypriot entities on Wikidata;
   - Common Crawl's domain-level web graph (Aug–Oct 2026 release, 135M domains), filtered to `.gr` and `.cy`;
   - external links of Greek Wikipedia and Wiktionary;
   - links found on Greek homepages and a few inner pages per Greek site.

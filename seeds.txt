@@ -1,0 +1,32 @@
+# Seed sites: one URL or domain per line. Hubs with many outbound links work best.
+# News
+kathimerini.gr
+protothema.gr
+in.gr
+naftemporiki.gr
+ertnews.gr
+skai.gr
+efsyn.gr
+iefimerida.gr
+newsbomb.gr
+cnn.gr
+# Cyprus
+philenews.com
+sigmalive.com
+politis.com.cy
+# Government & universities
+www.minedu.gov.gr
+www.hellenicparliament.gr
+uoa.gr
+auth.gr
+ntua.gr
+upatras.gr
+# Directories, shopping & classifieds (link to thousands of Greek businesses)
+skroutz.gr
+vrisko.gr
+xo.gr
+bestprice.gr
+car.gr
+xe.gr
+# Encyclopedic
+https://el.wikipedia.org/wiki/Πύλη:Κύρια

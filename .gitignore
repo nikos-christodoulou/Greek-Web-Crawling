@@ -20,6 +20,12 @@ all.csv
 seeds_cc.txt
 seeds_wiki.txt
 seeds_wikt.txt
+seeds_fineweb2.txt
+seeds_hplt.txt
+seeds_wikidata.txt
+seeds_corpus.txt
+seeds_list.txt
 *.gz
+*.xz
 
 # Kept on purpose (do NOT ignore): domains.txt, sample/, figures/, seeds.txt
