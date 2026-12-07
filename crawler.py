@@ -1004,6 +1004,9 @@ def main(argv=None) -> None:
     rs.add_argument("--min-share", type=float, default=0.5)
     r.add_argument("--error", help="only domains whose error starts with this text, re-queued at their "
                                    "original priority (e.g. AssertionError, after a bug fix)")
+    r.add_argument("--transient", action="store_true",
+                   help="only failures a second try can fix: timeouts, refused/reset connections, "
+                        "HTTP 5xx and 429. Not expired domains (DNS), HTTP 4xx or certificate errors")
     r.add_argument("--blank", action="store_true",
                    help="re-queue the 'blank' domains instead (after meta-refresh following was added)")
 
@@ -1034,7 +1037,14 @@ def main(argv=None) -> None:
         return
     if a.cmd == "retry":
         with store.db:
-            if a.blank:
+            if a.transient:  # original priority: these are often good sites
+                n = store.db.execute(
+                    "UPDATE domains SET status='queued' WHERE status='down' AND ("
+                    " ((error LIKE 'ConnectionError%' OR error LIKE 'ConnectTimeout%' OR error LIKE 'ReadTimeout%'"
+                    "   OR error LIKE 'FetchError%' OR error LIKE 'ChunkedEncodingError%')"
+                    "  AND error NOT LIKE '%NameResolution%' AND error NOT LIKE '%nodename%')"
+                    " OR error LIKE 'HTTP 5%' OR error = 'HTTP 429')").rowcount
+            elif a.blank:
                 n = store.db.execute("UPDATE domains SET status='queued' WHERE status='blank'").rowcount
             elif a.error:  # a crawler bug, not the site: retry right away, attempts don't count
                 n = store.db.execute("UPDATE domains SET status='queued' "

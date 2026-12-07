@@ -98,16 +98,16 @@ Send me the `stats` output in the morning and evening so we can compare the two 
 
 ---
 
-## 5. Monday
+## 5. Monday night - Tuesday
 
-- **Afternoon:** Ctrl-C, then retry the sites that were down. Many were only temporarily down:
+- **Retry (Tuesday morning):** Ctrl-C and wait until it exits, then re-queue the sites that failed for a reason a second try can fix (timeouts, refused connections, server errors). Expired domains and 403/404 responses are left alone:
   ```bash
-  python crawler.py --db greek_sites_B.db retry
+  git pull
+  python crawler.py --db greek_sites_B.db retry --transient
   ```
-  Then start the crawl command again and let it run until evening.
-- **Evening, at the time we agree:** Ctrl-C to stop, wait until it exits, then **send me `greek_sites_B.db`** (Google Drive/WeTransfer, since it may be several hundred MB). I merge both databases in the notebook, draw the sample and compute N, n, k, P and the score.
+  Then start the same crawl command again. It re-checks those sites first, then continues with whatever is still queued. Stop it at the time we agree.
+- **Around noon, at the time we agree:** Ctrl-C to stop, wait until it exits, then **send me `greek_sites_B.db`** (preferably zipped to save space, Google Drive/WeTransfer, since it may be several hundred MB). I merge both databases in the notebook, draw the sample and compute N, n, k, P and the score.
 
-Don't commit anything to the repo. I handle the commits.
 
 ---
 
