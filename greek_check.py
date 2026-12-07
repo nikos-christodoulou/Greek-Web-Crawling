@@ -19,9 +19,8 @@ and each share is recorded:
     visible  like spaced, but also without <head>/<title>, <noscript>, <template>
     naive    regex tag strip on the raw HTML, entities NOT decoded
 
-`spaced` is the reference share. The crawler accepts a site only when the
-shares that matter all reach the threshold (see `accept`), which keeps the
-list accurate whichever reasonable implementation the organizer uses.
+`spaced` is the reference share, and the one that decides (see `accept`).
+The others are recorded for analysis; strict mode also requires all of them.
 """
 from __future__ import annotations
 
@@ -79,9 +78,10 @@ class Check:
         return self.share is None
 
     def accept(self, threshold: float = THRESHOLD, strict: bool = False) -> bool:
-        """Greek by the assignment rule under the likely implementations
-        (spaced and joined); strict=True also requires visible and naive."""
-        names = ("spaced", "joined", "visible", "naive") if strict else ("spaced", "joined")
+        """Greek by the assignment rule, on the spaced share (text pieces joined
+        with spaces, so words in neighbouring tags stay separate words).
+        strict=True also requires joined, visible and naive."""
+        names = ("spaced", "joined", "visible", "naive") if strict else ("spaced",)
         vals = [self.shares.get(n) for n in names]
         vals = [v for v in vals if v is not None]
         return bool(vals) and self.share is not None and min(vals) >= threshold
@@ -91,6 +91,14 @@ def _naive_text(raw: str) -> str:
     t = _SCRIPT_STYLE.sub(" ", raw)
     t = _COMMENT.sub(" ", t)
     return _TAG.sub(" ", t)
+
+
+def _drop(el) -> None:
+    """Remove an element but keep the text after it. A comment placed before or
+    after <html> (common in CMS output) has no parent element; it is not part of
+    the page text anyway, so it is simply left alone."""
+    if el.getparent() is not None:
+        el.drop_tree()
 
 
 def check_html(raw: str, bot_name: str = "", want_links: bool = True) -> Check:
@@ -119,13 +127,13 @@ def check_html(raw: str, bot_name: str = "", want_links: bool = True) -> Check:
 
     # 1. remove script, style, comments and processing instructions
     for el in doc.xpath("//script|//style|//comment()|//processing-instruction()"):
-        el.drop_tree()  # keeps the text that follows the element
+        _drop(el)  # keeps the text that follows the element
     shares: dict[str, float | None] = {}
     spaced = " ".join(doc.itertext())
     shares["spaced"], g, n = greek_share(spaced)
     shares["joined"] = greek_share(doc.text_content())[0]
     for el in doc.xpath("//head|//noscript|//template"):
-        el.drop_tree()
+        _drop(el)
     shares["visible"] = greek_share(" ".join(doc.itertext()))[0]
     shares["naive"] = greek_share(_naive_text(raw))[0]
 

@@ -33,8 +33,9 @@ For each domain:
 
 How it protects accuracy (k/n multiplies the whole score):
 - **Same rule as the organizer.** Acceptance uses exactly the Section 1 rule, applied to the homepage only.
-- **Robust to how tags are removed.** "Remove all tags" can be coded in two common ways: joining the text pieces with spaces (`get_text(" ")`) or with nothing (`get_text()`, `text_content()`). Without spaces, adjacent words merge, so `<li>Αρχική</li><li>About</li>` becomes one mixed word. A site is accepted only if it is ≥ 50% Greek **both ways**. `--strict` also requires it with `<head>`/`<noscript>` removed, and with a naive regex strip that doesn't decode `&nbsp;`.
+- **Robust to how tags are removed.** "Remove all tags" can be coded in two common ways: joining the text pieces with spaces (`get_text(" ")`) or with nothing (`get_text()`, `text_content()`). Without spaces, adjacent words merge, so `<li>Αρχική</li><li>About</li>` becomes one mixed word. The crawler decides on the **spaced** share, which keeps such words apart, and records the joined share next to it. `--strict` requires ≥ 50% in all four variants: spaced, joined, with `<head>`/`<noscript>` removed, and with a naive regex strip that doesn't decode `&nbsp;`.
 - **Page you'd actually get.** Requests are sent without `Accept-Language`, so the crawler sees the same page a plain request gets.
+- **Refresh redirects followed.** A homepage that only sends the browser elsewhere on the same site with `<meta http-equiv="refresh" content="0;URL=...">` (e.g. `ened.gr` → `www.ened.gr`) is judged on the page a visitor ends up on. Only quick refreshes (≤ 5 s) within the same domain, at most 2 hops, with robots.txt checked for the new host.
 - **Wrong encodings handled.** Greek sites that declare the wrong character encoding (windows-1253/ISO-8859-7 sent as ISO-8859-1) are still read correctly.
 
 How it follows the rules:

@@ -34,6 +34,7 @@ import csv
 import fnmatch
 import glob
 import hashlib
+import html as html_lib
 import json
 import logging
 import os
@@ -318,6 +319,23 @@ class FetchError(Exception):
 
 META_CHARSET = re.compile(rb"<meta[^>]+charset\s*=\s*[\"']?\s*([\w-]+)", re.I)
 HEADER_CHARSET = re.compile(r"charset\s*=\s*[\"']?([\w-]+)", re.I)
+# <meta http-equiv="refresh" content="0;URL=https://www.example.gr/">, attributes in either order
+META_REFRESH = re.compile(r"<meta\b(?=[^>]*http-equiv\s*=\s*[\"']?refresh)[^>]*?content\s*=\s*"
+                          r"(?:\"([^\"]*)\"|'([^']*)'|([^\s>]+))", re.I)
+REFRESH_CONTENT = re.compile(r"^\s*(\d+(?:\.\d+)?)\s*(?:[;,]\s*(?:url\s*=\s*)?[\"']?([^\"'\s]+))?", re.I)
+
+
+def meta_refresh_target(html: str, base_url: str, max_delay: float = 5.0) -> str | None:
+    """URL a quick <meta http-equiv="refresh"> sends the browser to, or None.
+    Slow refreshes (a news page reloading itself every few minutes) are ignored."""
+    m = META_REFRESH.search(html[:20000])
+    if not m:
+        return None
+    c = REFRESH_CONTENT.match(html_lib.unescape(next(g for g in m.groups() if g is not None)))
+    if not c or not c.group(2) or float(c.group(1)) > max_delay:
+        return None
+    target = urljoin(base_url, c.group(2).strip())
+    return target if urlsplit(target).scheme in ("http", "https") else None
 GREEK_CODECS = {"cp1253", "iso8859-7"}
 WESTERN_CODECS = {"latin-1", "iso8859-1", "cp1252", "ascii", "iso8859-15"}
 MOJIBAKE_RUN = re.compile("[%s-%s]{3,}" % (chr(0xC0), chr(0xFF)))
@@ -614,6 +632,31 @@ class Fetcher:
                 last_err, last_status = f"not html ({ctype[:40]})", r.status
                 continue
             text, enc = decode_html(r.body, ctype)
+            # A page that only sends the browser elsewhere on the same site with
+            # <meta http-equiv="refresh"> (e.g. ened.gr -> www.ened.gr): judge the
+            # page a visitor ends up on. At most 2 hops, rate limited, robots respected.
+            for _ in range(2):
+                target = meta_refresh_target(text, r.url)
+                if (not target or domain_of_url(target) != domain
+                        or target.split("#")[0].rstrip("/") == r.url.split("#")[0].rstrip("/")):
+                    break
+                t = urlsplit(target)
+                try:
+                    if t.netloc != urlsplit(r.url).netloc:
+                        rp2, _ = self.robots(f"{t.scheme}://{t.netloc}")
+                        if not rp2.can_fetch(ua, target):
+                            break
+                        rp = rp2
+                    r2 = self.get(target, interval=interval)
+                except (FetchError, requests.RequestException, OSError, ValueError):
+                    break
+                ctype2 = r2.headers.get("Content-Type", "")
+                if r2.status >= 400 or (ctype2 and "html" not in ctype2.lower()
+                                        and "xml" not in ctype2.lower()):
+                    break
+                r, ctype = r2, ctype2
+                text, enc = decode_html(r.body, ctype)
+                comp["meta_refresh"] = r.url
             return Home("ok", url, r.url, r.status, text, enc, dict(r.headers), rp, interval,
                         compliance=comp)
         return Home("down", None, http_status=last_status, error=last_err, compliance=comp)
@@ -939,7 +982,7 @@ def main(argv=None) -> None:
                    help="extra inner pages fetched on Greek sites to find links (default 3)")
     c.add_argument("--min-share", type=float, default=0.5, help="Greek share needed (default 0.5)")
     c.add_argument("--strict", action="store_true",
-                   help="require the share in all 4 text-extraction variants, not just 2")
+                   help="require the share in all 4 text-extraction variants, not just the spaced one")
     c.add_argument("--timeout", type=float, default=15.0)
     c.add_argument("--no-tdmrep", action="store_true", help="skip the tdmrep.json check (one request less per site)")
     c.add_argument("--no-verify-ssl", action="store_true", help="accept invalid TLS certificates")
@@ -956,6 +999,13 @@ def main(argv=None) -> None:
     e.add_argument("out", nargs="?", default="all_checked.csv")
     r = sub.add_parser("retry", help="re-queue 'down' domains (checked at most N times) for another try")
     r.add_argument("--max-attempts", type=int, default=1)
+    rs = sub.add_parser("rescore", help="mark checked 'not_greek' sites whose stored share reaches "
+                                        "--min-share as 'greek' (after the rule changed)")
+    rs.add_argument("--min-share", type=float, default=0.5)
+    r.add_argument("--error", help="only domains whose error starts with this text, re-queued at their "
+                                   "original priority (e.g. AssertionError, after a bug fix)")
+    r.add_argument("--blank", action="store_true",
+                   help="re-queue the 'blank' domains instead (after meta-refresh following was added)")
 
     a = ap.parse_args(argv)
     logging.basicConfig(level=logging.DEBUG if a.verbose else logging.INFO,
@@ -976,10 +1026,22 @@ def main(argv=None) -> None:
     if a.cmd == "export":
         print(f"wrote {store.export_csv(a.out)} rows to {a.out}")
         return
+    if a.cmd == "rescore":
+        with store.db:
+            n = store.db.execute("UPDATE domains SET status='greek' "
+                                 "WHERE status='not_greek' AND share>=?", (a.min_share,)).rowcount
+        print(f"{n} domains are now greek")
+        return
     if a.cmd == "retry":
         with store.db:
-            n = store.db.execute("UPDATE domains SET status='queued', priority=priority+50 "
-                                 "WHERE status='down' AND attempts<=?", (a.max_attempts,)).rowcount
+            if a.blank:
+                n = store.db.execute("UPDATE domains SET status='queued' WHERE status='blank'").rowcount
+            elif a.error:  # a crawler bug, not the site: retry right away, attempts don't count
+                n = store.db.execute("UPDATE domains SET status='queued' "
+                                     "WHERE status='down' AND error LIKE ? || '%'", (a.error,)).rowcount
+            else:
+                n = store.db.execute("UPDATE domains SET status='queued', priority=priority+50 "
+                                     "WHERE status='down' AND attempts<=?", (a.max_attempts,)).rowcount
         print(f"re-queued {n} domains")
         return
 
