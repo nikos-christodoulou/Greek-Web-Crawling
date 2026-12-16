@@ -24,6 +24,10 @@ seeds_*.txt
 
 # Other large or regenerable crawl outputs
 visited_sites.csv
+
+# Part 2: scraper logs and the notebook's saved dataframes (rebuilt from pages.db)
+logs/
+data/
 all.csv
 *.gz
 *.xz

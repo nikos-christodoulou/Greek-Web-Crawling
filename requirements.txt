@@ -8,3 +8,4 @@ jupyter
 pyarrow
 fsspec
 huggingface_hub
+seaborn
