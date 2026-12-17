@@ -10,3 +10,5 @@ fsspec
 huggingface_hub
 seaborn
 scikit-learn
+torch
+sentence-transformers
