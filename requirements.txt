@@ -10,6 +10,8 @@ fsspec
 huggingface_hub
 seaborn
 scikit-learn
+gensim
 torch
 sentence-transformers
+umap-learn
 openpyxl
