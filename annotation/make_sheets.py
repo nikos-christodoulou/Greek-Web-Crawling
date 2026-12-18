@@ -132,7 +132,7 @@ def build(name, sample):
     dv.add(f"E2:E{last}"); yn.add(f"G2:G{last}")
     ws.freeze_panes = "C2"
     g["A2"] = f'="Annotator: {name}.  Labelled so far: "&COUNTA(Annotate!E2:E{last})&" of {len(sample)}"'
-    path = f"annotation/annotations_{name}_new.xlsx"     # the revised labels; the first draft is annotations_{name}.xlsx
+    path = f"annotation/annotations_{name}.xlsx"
     if os.path.exists(path):
         print(f"{path} already exists, not touched")
         return
