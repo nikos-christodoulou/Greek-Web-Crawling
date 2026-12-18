@@ -21,7 +21,7 @@ LABELS = [
     ("Food & drink", "Eating out, or producing food and drink",
      "Restaurants, cafes, bakeries, olive oil, wineries, catering"),
     ("Health & beauty", "Care of body or mind",
-     "Doctors, dentists, clinics, psychologists, pharmacies, beauty salons, gyms"),
+     "Doctors, dentists, clinics, psychologists, pharmacies, beauty salons, dieticians"),
     ("Construction & industry", "Building, repairing, manufacturing, technical trades, farming equipment",
      "Builders, aluminium frames, plumbers, locksmiths, garages, machinery, printing works"),
     ("Business & professional services", "Office-based services for people or companies",
@@ -30,10 +30,10 @@ LABELS = [
      "Schools, tutoring centres, language schools, universities, research projects"),
     ("News, media & blogs", "Publishes articles or other content as its main purpose",
      "News sites, magazines, radio, personal blogs, film or game information"),
-    ("Culture, sport & community", "Non-commercial groups, arts and clubs",
-     "Associations, charities, churches, museums, artists, choirs, sports clubs, animal rescue"),
-    ("Public sector & politics", "The state, local government and politics",
-     "Ministries, municipalities, public bodies, politicians, parties"),
+    ("Culture, community & politics", "Non-commercial groups, arts, the state and politics",
+     "Associations, charities, churches, museums, artists, choirs, municipalities, ministries, parties"),
+    ("Sport & fitness", "Playing, teaching or following a sport",
+     "Sports clubs and teams, federations, gyms, pilates or yoga studios, martial arts schools, sports news"),
     ("Gambling & adult", "Betting, casinos or adult content, including sites that only review or promote them",
      "Online casinos, betting guides, escort sites"),
     ("Other / unclear", "Fits no label, or the text does not show what the site is",
@@ -47,9 +47,19 @@ RULES = [
     "If two labels fit, choose what the site mainly offers. A hotel with a restaurant is Tourism & travel.",
     "Ignore the domain name when it disagrees with the text. A casino page on a school's old domain is Gambling & adult.",
     "A shop with a blog is Shop. An optician or a pharmacy selling online is Shop if the text is mostly products, otherwise Health & beauty.",
-    "A maker that sells mainly its own food or drink is Food & drink. A maker or installer of anything else is "
-    "Construction & industry, unless the text is mostly a product catalogue with prices or a cart.",
-    "A professional association (for example a medical association) is Culture, sport & community.",
+    "A maker that sells mainly its own food or drink is Food & drink. A maker or installer of anything else "
+    "(furniture, jewellery, aluminium frames) is Construction & industry, unless the text is mostly a product "
+    "catalogue with prices or a cart.",
+    "Work done on the customer's place or things is Construction & industry: car garages, cleaning, removals and "
+    "transport, alarms and cameras, solar panels, pest control. A site selling car parts is Shop.",
+    "Animals: a pet shop is Shop, a vet is Health & beauty, an animal rescue group is Culture, community & politics.",
+    "Weddings and events: favours, invitations and decorations are Shop, catering is Food & drink, event planners "
+    "and photographers are Business & professional services.",
+    "A publisher is News, media & blogs, unless the text is mostly a catalogue with prices or a cart (then Shop).",
+    "A professional association (for example a medical association) is Culture, community & politics.",
+    "Anything mainly about a sport or exercise is Sport & fitness, not Health & beauty: gyms, pilates, yoga, "
+    "dance and martial arts studios, personal trainers, a sports news site, a football club's shop. "
+    "A physiotherapist, dietician or massage therapist is Health & beauty.",
     "Read 'more text' if the first part is only a menu. If it is still not clear after about a minute, use Other / unclear.",
     "Set 'unsure' to yes when you hesitated, and say why in the notes. It helps when you resolve disagreements.",
 ]
@@ -122,7 +132,7 @@ def build(name, sample):
     dv.add(f"E2:E{last}"); yn.add(f"G2:G{last}")
     ws.freeze_panes = "C2"
     g["A2"] = f'="Annotator: {name}.  Labelled so far: "&COUNTA(Annotate!E2:E{last})&" of {len(sample)}"'
-    path = f"annotation/annotations_{name}.xlsx"
+    path = f"annotation/annotations_{name}_new.xlsx"     # the revised labels; the first draft is annotations_{name}.xlsx
     if os.path.exists(path):
         print(f"{path} already exists, not touched")
         return

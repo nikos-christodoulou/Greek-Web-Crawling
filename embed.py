@@ -8,8 +8,9 @@ page vectors, scaled to length 1. Domains flagged `duplicate_of` in the notebook
     python embed.py               # the full run; stop it with Ctrl+C, run it again to resume
     python embed.py --status      # how much is done
 
-Reads  data/domains.parquet, data/rep_domains.parquet, data/texts.parquet (written by the notebook).
-Writes data/emb_e5base/part_XXX.npz (one per batch of 2,500 domains: the page vectors),
+Reads  data/domains.parquet (with its `text` column) and data/rep_domains.parquet, written by the notebook;
+       data/texts.parquet instead of the `text` column if that file exists (an earlier layout of the notebook).
+Writes data/emb_e5base/part_XXX.npz (one per row group of the text file: the page vectors),
        data/emb_e5base.npy (one row per usable domain, same order as rep_domains.parquet).
 """
 import argparse, ctypes, gc, hashlib, json, os, time
@@ -22,6 +23,7 @@ MODEL, DIM, MAX_TOKENS = "intfloat/multilingual-e5-base", 768, 512
 PREFIX = "query: "     # the model's authors recommend this prefix for similarity and clustering
 DATA = "data"
 PARTS, OUT = f"{DATA}/emb_e5base", f"{DATA}/emb_e5base.npy"
+TEXTS = f"{DATA}/texts.parquet" if os.path.exists(f"{DATA}/texts.parquet") else f"{DATA}/domains.parquet"
 CHUNK = 256            # pages between two memory checks
 
 
@@ -131,7 +133,7 @@ def main():
     ap.add_argument("--max-gb", type=float, default=4.0)
     a = ap.parse_args()
 
-    df, texts = load_index(), pq.ParquetFile(f"{DATA}/texts.parquet")
+    df, texts = load_index(), pq.ParquetFile(TEXTS)
     sizes = [texts.metadata.row_group(g).num_rows for g in range(texts.num_row_groups)]
     starts = np.cumsum([0] + sizes[:-1])
     n_groups = len(sizes)

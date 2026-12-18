@@ -38,6 +38,7 @@ import os
 import re
 import signal
 import sqlite3
+import sys
 import time
 import unicodedata
 import zlib
@@ -47,6 +48,8 @@ from urllib.parse import unquote, urlsplit
 
 import requests
 
+PART_A = os.path.join(os.path.dirname(os.path.abspath(__file__)), "PartA")   # Part 1 code and databases
+sys.path.insert(0, PART_A)
 from crawler import (FetchError, Fetcher, decode_html, domain_of_url, extract_links,
                      page_optout, parse_shard, shard_of)
 from greek_check import check_html
@@ -446,7 +449,7 @@ def main(argv=None) -> None:
 
     i = sub.add_parser("init", help="merge the team files and copy the Part 1 homepage texts")
     i.add_argument("--teams", default="team_results", help="folder with the teams' .txt files")
-    i.add_argument("--part1", nargs="+", default=["greek_sites_A.db", "greek_sites_B.db"],
+    i.add_argument("--part1", nargs="+", default=[os.path.join(PART_A, "greek_sites_A.db"), os.path.join(PART_A, "greek_sites_B.db")],
                    help="Part 1 crawler databases (read only)")
 
     s = sub.add_parser("scrape", help="scrape one job (resumes automatically)")
