@@ -54,7 +54,7 @@ import requests
 import tldextract
 import urllib3
 
-from greek_check import Check, check_html
+from PartA.greek_check import Check, check_html
 
 log = logging.getLogger("greek-crawler")
 
